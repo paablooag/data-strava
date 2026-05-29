@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<h1>📊 Mis entrenamientos</h1>
+
+{% for a in activities %}
+
+<div class="card">
+    <h3>{{ a.name }}</h3>
+
+    <p>
+        🚴 {{ (a.distance / 1000) | round(2) }} km<br>
+        ⏱ {{ (a.moving_time / 60) | round(1) }} min<br>
+        💨 {{ ((a.distance / 1000) / ((a.moving_time / 60) / 60)) | round(2) }} km/h
+    </p>
+
+    <a class="btn" href="/analyze/{{ a.id }}">
+        Analizar con IA
+    </a>
+</div>
+
+{% endfor %}
+
+{% endblock %}

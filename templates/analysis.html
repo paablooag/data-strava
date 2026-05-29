@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+    .title {
+        font-size: 24px;
+        margin-bottom: 15px;
+    }
+
+    .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+        gap: 10px;
+        margin-bottom: 20px;
+    }
+
+    .card-metric {
+        background: #1e293b;
+        padding: 12px;
+        border-radius: 12px;
+        text-align: center;
+    }
+
+    .card-metric h4 {
+        margin: 0;
+        font-size: 13px;
+        color: #94a3b8;
+    }
+
+    .card-metric p {
+        margin: 5px 0 0;
+        font-size: 18px;
+        font-weight: bold;
+    }
+
+    .section {
+        background: #1e293b;
+        padding: 15px;
+        border-radius: 12px;
+        margin-bottom: 15px;
+    }
+
+    .section h3 {
+        margin-top: 0;
+        color: #60a5fa;
+    }
+
+    .review {
+        line-height: 1.6;
+        font-size: 15px;
+        color: #e2e8f0;
+        white-space: pre-wrap;
+    }
+
+    canvas {
+        width: 100% !important;
+        max-height: 300px;
+    }
+</style>
+
+<h1 class="title">🧠 Análisis del entrenamiento</h1>
+
+<!-- Título y Descripción -->
+<div class="section">
+    <h2 style="margin-top: 0; color: #60a5fa;">{{ activity.name }}</h2>
+    {% if activity.description %}
+    <p style="color: #cbd5e1; margin: 10px 0 0;">{{ activity.description }}</p>
+    {% endif %}
+</div>
+
+<!-- ===================== -->
+<!-- MÉTRICAS -->
+<!-- ===================== -->
+<div class="grid">
+
+    <div class="card-metric">
+        <h4>Tipo</h4>
+        <p>{{ activity.type }}</p>
+    </div>
+
+    <div class="card-metric">
+        <h4>Distancia</h4>
+        <p>{{ activity.distance_km }} km</p>
+    </div>
+
+    <div class="card-metric">
+        <h4>Duración</h4>
+        <p>{{ activity.duration_min }} min</p>
+    </div>
+
+    <div class="card-metric">
+        <h4>FC media</h4>
+        <p>{{ activity.avg_hr }}</p>
+    </div>
+
+    <div class="card-metric">
+        <h4>FC máxima</h4>
+        <p>{{ activity.max_hr }}</p>
+    </div>
+
+    <div class="card-metric">
+        <h4>Potencia</h4>
+        <p>{{ activity.avg_watts }}</p>
+    </div>
+
+    <div class="card-metric">
+        <h4>{% if activity.is_running %}Pace{% else %}Velocidad{% endif %}</h4>
+        <p>{% if activity.is_running %}{{ activity.pace_min_km }} min/km{% else %}{{ activity.speed_kmh }} km/h{% endif %}</p>
+    </div>
+
+</div>
+
+<!-- ===================== -->
+<!-- GRÁFICA FC -->
+<!-- ===================== -->
+<div class="section">
+    <h3>❤️ Frecuencia cardíaca</h3>
+    <canvas id="hrChart"></canvas>
+</div>
+
+<!-- ===================== -->
+<!-- IA REVIEW -->
+<!-- ===================== -->
+<div class="section">
+    <h3>🤖 Coach AI</h3>
+    <div class="review">{{ review }}</div>
+</div>
+
+<a class="btn" href="/activities">← Volver</a>
+
+<!-- ===================== -->
+<!-- CHART SCRIPT -->
+<!-- ===================== -->
+<script>
+    // fallback seguro si no hay streams aún
+    const hrData = {{ streams["heartrate"]["data"] | tojson if streams and streams.get("heartrate") else [] }};
+
+    if (hrData.length > 0) {
+        const labels = Array.from({length: hrData.length}, (_, i) => i);
+
+        new Chart(document.getElementById("hrChart"), {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'FC',
+                    data: hrData,
+                    borderWidth: 2,
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: { display: false }
+                }
+            }
+        });
+    } else {
+        document.getElementById("hrChart").innerHTML = "No hay datos de FC disponibles";
+    }
+</script>
+
+{% endblock %}

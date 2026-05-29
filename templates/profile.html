@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<h1>⚙️ Perfil deportivo</h1>
+
+<div class="card">
+
+<form method="POST">
+
+    Objetivo<br>
+    <input name="goal"><br><br>
+
+    Edad<br>
+    <input name="age"><br><br>
+
+    Peso<br>
+    <input name="weight"><br><br>
+
+    Altura<br>
+    <input name="height"><br><br>
+
+    Experiencia<br>
+    <select name="experience">
+        <option>principiante</option>
+        <option>intermedio</option>
+        <option>avanzado</option>
+    </select>
+
+    <br><br>
+
+    <button class="btn" type="submit">Guardar</button>
+
+</form>
+
+</div>
+
+{% endblock %}

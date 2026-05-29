@@ -1,6 +1,6 @@
 import requests
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from dotenv import load_dotenv
 import threading
 import time
@@ -11,6 +11,7 @@ load_dotenv()
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_API = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}" if TELEGRAM_TOKEN else None
 STRAVA_API = "https://www.strava.com/api/v3"
+REPLIT_URL = "https://data-strava--pablooalcaldega.replit.app"
 
 # Almacenar chat_id y datos del usuario
 users_data = {}
@@ -157,11 +158,9 @@ def handle_callback(update):
         
         # Analizar el entrenamiento
         try:
-            from app import API_URL, parse_activity, get_activity_streams, ask_llama
-            
-            # Obtener datos
+            # Obtener datos de Strava
             res = requests.get(
-                f"{API_URL}/activities/{activity_id}",
+                f"{STRAVA_API}/activities/{activity_id}",
                 headers={"Authorization": f"Bearer {access_token}"}
             )
             
@@ -169,41 +168,57 @@ def handle_callback(update):
                 send_message(chat_id, "❌ No encontré ese entrenamiento")
                 return
             
-            activity = parse_activity(res.json())
+            activity_data = res.json()
             
-            # Obtener streams
+            # Parsear actividad
+            distance_km = round(activity_data.get("distance", 0) / 1000, 2)
+            duration_min = round(activity_data.get("moving_time", 0) / 60, 1)
+            activity_type = activity_data.get("type", "")
+            speed_kmh = round(distance_km / (duration_min / 60), 2) if duration_min > 0 else 0
+            is_running = activity_type in ["Run", "TrailRun"]
+            
+            # Calcular pace
+            pace_min_km = (duration_min / distance_km) if distance_km > 0 else 0
+            minutes = int(pace_min_km)
+            seconds = int((pace_min_km - minutes) * 60)
+            pace_str = f"{minutes}:{seconds:02d}" if distance_km > 0 else "--:--"
+            
+            speed_text = f"{pace_str} min/km" if is_running else f"{speed_kmh} km/h"
+            
+            # Crear prompt simple
+            prompt = f"""Análisis rápido de entrenamiento (máximo 400 caracteres):
+
+Tipo: {activity_type}
+Distancia: {distance_km} km
+Duración: {duration_min} min
+Velocidad: {speed_text}
+FC media: {activity_data.get('average_heartrate', 'N/A')}
+
+Resume en 3-4 líneas: estado del entrenamiento, intensidad, recomendación."""
+            
+            # Obtener análisis (sin importar app.py)
             try:
-                streams = get_activity_streams(activity_id, access_token)
-            except:
-                streams = {}
-            
-            # Crear prompt
-            speed_text = f"{activity['pace_min_km']} min/km" if activity['is_running'] else f"{activity['speed_kmh']} km/h"
-            
-            prompt = f"""Eres un entrenador deportivo profesional. Analiza este entrenamiento de forma CONCISA (máximo 600 caracteres).
-
-ENTRENAMIENTO:
-- Título: {activity['name']}
-- Tipo: {activity['type']}
-- Distancia: {activity['distance_km']} km
-- Duración: {activity['duration_min']} min
-- Velocidad: {speed_text}
-- FC media: {activity['avg_hr']}
-
-FORMATO (usa emojis):
-🔥 RESUMEN (1 línea)
-⭐ NOTA (1-10)
-🎯 ANÁLISIS (2 líneas)
-⚠️ MEJORAS (1 línea)"""
-            
-            # Obtener análisis
-            review = ask_llama(prompt)
+                llama_res = requests.post(
+                    "http://localhost:11434/api/generate",
+                    json={
+                        "model": "llama3",
+                        "prompt": prompt,
+                        "stream": False
+                    },
+                    timeout=60
+                )
+                review = llama_res.json().get("response", "Error al analizar")
+            except Exception as llama_error:
+                print(f"⚠️ Llama3 no disponible: {llama_error}")
+                review = f"No hay IA disponible ahora, pero tu entrenamiento: {distance_km}km en {duration_min}min a {speed_text} está registrado."
             
             # Enviar análisis
             analysis_text = (
-                f"<b>🧠 {activity['name']}</b>\n\n"
-                f"📊 {activity['type']} | {activity['distance_km']}km | {activity['duration_min']}min\n\n"
-                f"<b>Análisis:</b>\n{review}"
+                f"<b>🧠 Análisis: {activity_data.get('name', 'Entrenamiento')}</b>\n\n"
+                f"📊 <b>Datos:</b>\n"
+                f"• {activity_type} | {distance_km}km | {duration_min}min\n"
+                f"• Velocidad: {speed_text}\n\n"
+                f"<b>📝 Análisis:</b>\n{review}"
             )
             
             send_message(chat_id, analysis_text)
@@ -261,9 +276,9 @@ def handle_message(update):
         if not user.get("access_token"):
             send_message(
                 chat_id,
-                "❌ Primero debes vincular tu cuenta.\n"
-                "Abre en navegador: http://localhost:5000/telegram/start/" + str(chat_id) + "\n"
-                "(o la URL de tu servidor en la nube)"
+                "❌ Primero debes vincular tu cuenta.\n\n"
+                "Opción 1 (Local): http://localhost:5000/telegram/start/" + str(chat_id) + "\n"
+                "Opción 2 (Nube): https://data-strava--pablooalcaldega.replit.app/telegram/start/" + str(chat_id)
             )
             return
         
@@ -295,6 +310,62 @@ def handle_message(update):
             "Elige uno para analizar:",
             buttons
         )
+
+    elif text == "/stats":
+        if not user.get("access_token"):
+            send_message(
+                chat_id,
+                "❌ Primero debes vincular tu cuenta.\n\n"
+                "Opción 1 (Local): http://localhost:5000/telegram/start/" + str(chat_id) + "\n"
+                "Opción 2 (Nube): " + REPLIT_URL + "/telegram/start/" + str(chat_id)
+            )
+            return
+        
+        try:
+            # Obtener última semana de actividades
+            week_ago = datetime.utcnow() - timedelta(days=7)
+            
+            activities = get_user_activities(user["access_token"], limit=30)
+            
+            week_activities = []
+            for a in activities:
+                try:
+                    date = datetime.strptime(a["start_date"], "%Y-%m-%dT%H:%M:%SZ")
+                    if date > week_ago:
+                        week_activities.append(a)
+                except:
+                    pass
+            
+            if not week_activities:
+                send_message(chat_id, "📊 No hay entrenamientos esta semana")
+                return
+            
+            total_distance = sum(a.get("distance", 0) for a in week_activities) / 1000
+            total_time = sum(a.get("moving_time", 0) for a in week_activities) / 60
+            total_sessions = len(week_activities)
+            avg_speed = total_distance / (total_time / 60) if total_time > 0 else 0
+            
+            stats_text = (
+                f"<b>📊 Estadísticas de la Semana</b>\n\n"
+                f"📈 <b>Resumen:</b>\n"
+                f"• Sesiones: {total_sessions}\n"
+                f"• Distancia total: {round(total_distance, 2)} km\n"
+                f"• Tiempo total: {round(total_time, 1)} min\n"
+                f"• Velocidad promedio: {round(avg_speed, 2)} km/h\n\n"
+                f"<b>🏃 Entrenamientos:</b>\n"
+            )
+            
+            for a in week_activities[:5]:
+                name = a.get("name", "Sin nombre")[:15]
+                dist = round(a.get("distance", 0) / 1000, 1)
+                type_emoji = "🏃" if a.get("type") == "Run" else "🚴" if a.get("type") == "Ride" else "🏊"
+                stats_text += f"{type_emoji} {name} - {dist}km\n"
+            
+            send_message(chat_id, stats_text)
+            
+        except Exception as e:
+            print(f"❌ Error en stats: {e}")
+            send_message(chat_id, f"❌ Error obteniendo estadísticas: {str(e)[:50]}")
 
     elif text == "/check":
         send_message(
